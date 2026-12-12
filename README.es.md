@@ -441,6 +441,18 @@ Una edición de rango uno plantada en la MLP de las capas 3 a 8 de Qwen2.5-0.5B-
 
 Esto no encuentra un backdoor entrenado desde el principio, o por el propio fine-tune: un modelo así cambia como cualquier fine-tune. Consulta el [modelo de amenazas](docs/THREAT_MODEL.md).
 
+## Firmar de qué se entrenó un modelo
+
+Ninguna comprobación de los pesos demuestra que no se entrenó un backdoor. Lo que sí se puede demostrar es quién entrenó el modelo y a partir de qué. Al final del job de entrenamiento, `modeloath training attest` registra el hash de cada archivo del modelo, de la base de la que partió (una base del Hub fijada a su commit), de cada archivo de datos y de script, y la ejecución del CI, y lo firma con una clave o con Sigstore. Firmado desde el CI, la firma nombra el workflow que entrenó el modelo:
+
+```
+modeloath training attest out/ --base hf://Qwen/Qwen2.5-0.5B --data data/ --script train.py --sigstore
+modeloath training verify out/ --cert-identity https://github.com/acme/models/.github/workflows/train.yml@refs/heads/main \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --data data/
+```
+
+`training verify` comprueba la firma y que cada archivo del modelo es el que salió del entrenamiento y, con `--base`, `--data` o `--script`, que lo que recibiste es aquello con lo que se entrenó. El registro es un statement in-toto con un predicado SLSA de procedencia, y guarda nombres relativos a lo que se pasó, nunca rutas absolutas. No limpia los datos: hace a alguien responsable de ellos, y quien tenga los datos puede ejecutar `modeloath check` sobre ellos.
+
 ## Archivos sensibles (HMAC)
 
 Un SHA-256 simple de un archivo pequeño y predecible, como el identificador de un cliente, puede revertirse hasheando cada candidato posible. Marca esos archivos como sensibles y recibirán un **HMAC-SHA256 con una clave secreta** en su lugar:
@@ -665,6 +677,7 @@ La suite (más de 500 pruebas) cubre:
 - **La base que el modelo declara:** `base_model` en una tarjeta como un nombre, una lista o un bloque, con comillas o comentarios, nombres `hf://`, campos de adaptador y de config, nombres que intentan `..` o no son `org/nombre`, claves anidadas y tarjetas sin cabecera; pesos sin relación detectados por sus matrices aunque muchos vectores de normalización se parezcan, un fine-tune nunca marcado, y `--base auto` leyendo la base declarada de un Hub falso. Cada regla, quitada por turno, hace fallar una prueba.
 - **Ediciones en una franja de capas y base encontrada por los pesos:** ediciones MLP en capas seguidas, ediciones de atención en una franja, y lo que no es franja (adaptadores en todas las capas, capas con huecos, tres tipos de módulo); una base elegida entre candidatas de otros tamaños, formas y familias, ninguna cuando ninguna es cercana, el modelo nunca tomado por su propia base, y `--base auto` buscando en un Hub falso. Cada regla, quitada por turno, hace fallar una prueba.
 - **Datos de entrenamiento envenenados:** disparadores de una palabra y de frase en JSON lines, JSON, CSV, TSV, mensajes de chat y conversaciones ShareGPT, respuestas que solo difieren en mayúsculas o espacios; sin alarma: rechazos compartidos por muchos prompts, palabras comunes, palabras de la tarea en buena parte de los datos, palabras cuyos ejemplos no concuerdan, un prompt repetido, pocos ejemplos y datasets de etiquetas. Cada regla, quitada por turno, hace fallar una prueba.
+- **Atestados de entrenamiento:** un modelo atestado pasa con su base, datos y scripts; un archivo del modelo cambiado, ausente o de más, un atestado editado, otra clave, otra identidad Sigstore, otra base, commit de la base, archivo de datos o de script, todo falla; un sello hecho después del entrenamiento solo se acepta si es un manifiesto; base del Hub fijada a su commit, entrenamiento desde cero, un modelo de un solo archivo, dos carpetas de datos con el mismo nombre, enlaces, carpetas vacías y atestados malformados o con rutas hacia fuera; la ejecución del CI registrada para GitHub y GitLab, y ninguna ruta absoluta escrita. El CI firma uno con su propia identidad Sigstore y exige que otra identidad y un modelo cambiado fallen. Cada regla, quitada por turno, hace fallar una prueba.
 
 ## Verifica una versión de modeloath
 

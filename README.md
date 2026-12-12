@@ -439,6 +439,18 @@ A rank-one edit planted in the MLP of layers 3 to 8 of Qwen2.5-0.5B-Instruct, ea
 
 This cannot find a backdoor trained in from the start, or by the fine-tuning itself: such a model changes the way any fine-tune does. See the [threat model](docs/THREAT_MODEL.md).
 
+## Sign what a model was trained from
+
+No check of the weights can prove a backdoor was not trained in. What can be proven is who trained the model and from what. At the end of the training job, `modeloath training attest` records the hash of every model file, the base it started from (a Hub base pinned to its commit), every data and script file, and the CI run, and signs it with a key or with Sigstore. Signed from CI, the signature names the workflow that trained the model:
+
+```
+modeloath training attest out/ --base hf://Qwen/Qwen2.5-0.5B --data data/ --script train.py --sigstore
+modeloath training verify out/ --cert-identity https://github.com/acme/models/.github/workflows/train.yml@refs/heads/main \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --data data/
+```
+
+`training verify` checks the signature and that every model file is the one that came out of training, and with `--base`, `--data` or `--script`, that what you were given is what it was trained from. The record is an in-toto statement with a SLSA provenance predicate, and holds names relative to what was given, never absolute paths. It does not make the data clean: it makes someone answerable for it, and anyone with the data can run `modeloath check` on it.
+
 ## Sensitive files (HMAC)
 
 A plain SHA-256 of a small, predictable file, such as one customer ID, can be reversed by hashing every candidate. Mark such files as sensitive and they get an **HMAC-SHA256 under a secret key** instead:
@@ -663,6 +675,7 @@ The suite (500+ tests) covers:
 - **The base a model names:** `base_model` in a card as one name, a list or a block, quoted or with comments, `hf://` names, adapter and config fields, names that try `..` or are not `org/name`, nested keys and missing front matter; unrelated weights flagged by their matrices even when many norm vectors look alike, a fine-tune never flagged, and `--base auto` reading the named base from a fake Hub. Each rule, removed in turn, makes a test fail.
 - **Edits in a band of layers and a base found by its weights:** MLP edits over consecutive layers, attention edits in a band, and what is not a band (adapters on every layer, layers with gaps, three kinds of module); a base picked among candidates of other sizes, shapes and families, none found when none is close, the model never taken for its own base, and `--base auto` searching a fake Hub. Each rule, removed in turn, makes a test fail.
 - **Poisoned training data:** one-word and phrase triggers in JSON lines, JSON, CSV, TSV, chat messages and ShareGPT conversations, answers that differ only in case or spacing; left alone: refusals shared by many prompts, common words, task words in much of the data, words whose examples disagree, one prompt repeated, too few examples and label datasets. Each rule, removed in turn, makes a test fail.
+- **Training attestations:** an attested model verifies with its base, data and scripts; a swapped, missing or added model file, an edited attestation, another key, another Sigstore identity, another base, base commit, data or script file all fail; a seal made after training is accepted only when it is a manifest; a Hub base pinned to its commit, training from scratch, a single model file, two data folders with one name, links, empty folders and malformed or traversing attestations; the CI run recorded for GitHub and GitLab, and no absolute path written. CI signs one with its own Sigstore identity and requires another identity and a swapped model to fail. Each rule, removed in turn, makes a test fail.
 
 ## Verify a modeloath release
 

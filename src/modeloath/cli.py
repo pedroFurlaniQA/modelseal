@@ -1077,6 +1077,80 @@ def cmd_ledger_anchor(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_training_attest(args: argparse.Namespace) -> int:
+    from .training import attest
+
+    model = Path(args.model)
+    if not model.exists():
+        raise ModelOathError(f"{model}: no such file or folder")
+    signer = _signer(args)
+    path, envelope = attest(model, signer, args.base, args.data, args.script, args.command_line, args.out)
+    statement = envelope["statement"]
+    used = statement["predicate"]["buildDefinition"]["resolvedDependencies"]
+    count = Counter(d["annotations"]["role"] for d in used)
+    print(f"attested {model}: {len(statement['subject'])} model files")
+    named = statement["predicate"]["buildDefinition"]["externalParameters"].get("base")
+    print(f"  base      : {named or 'none (trained from scratch)'}")
+    print(f"  data      : {count['data']} files")
+    print(f"  scripts   : {count['script']} files")
+    ci = statement["predicate"]["runDetails"]["byproducts"]
+    if ci:
+        print(f"  run       : {ci[0]['annotations'].get('run', ci[0]['annotations'].get('ci'))}")
+    print(f"  signed by : {signer.identity}")
+    print(f"  written to: {path}")
+    return EXIT_OK
+
+
+def cmd_training_verify(args: argparse.Namespace) -> int:
+    from .training import ATTESTATION_NAME, verify
+
+    model = Path(args.model)
+    if not model.exists():
+        raise ModelOathError(f"{model}: no such file or folder")
+    path = (
+        Path(args.attestation)
+        if args.attestation
+        else (model / ATTESTATION_NAME if model.is_dir() else model.with_name(model.name + ".training.json"))
+    )
+    report = verify(model, path, _trust(args), args.base, args.data, args.script)
+    if args.json:
+        print(json.dumps({
+            "model": str(model), "attestation": str(path), "ok": report.ok,
+            "signature_ok": report.signature_ok, "signature_error": report.signature_error,
+            "signer": report.signer, "trusted": report.trusted, "finished": report.finished,
+            "base": report.base, "command": report.command, "ci": report.ci, "counts": report.counts,
+            "model_ok": report.model_ok, "modified": report.modified, "missing": report.missing, "added": report.added,
+            "problems": report.problems, "notes": report.notes,
+        }, indent=2))  # fmt: skip
+    else:
+        print(f"modeloath training verify {model}")
+        print(f"  attestation: {path}")
+        signature = f"OK, signed by {report.trusted}" if report.signature_ok else f"FAIL: {report.signature_error}"
+        print(f"  signature  : {signature}")
+        print(f"  trained    : {report.finished or 'unknown time'}")
+        print(f"  base       : {printable(report.base) if report.base else 'none (trained from scratch)'}")
+        print(f"  data       : {report.counts.get('data', 0)} files    scripts: {report.counts.get('script', 0)} files")
+        if report.command:
+            print(f"  command    : {printable(report.command)}")
+        if report.ci.get("run"):
+            print(f"  run        : {printable(report.ci['run'])} (as recorded by the signer)")
+        state = "OK, the files are the ones that were trained" if report.model_ok else "FAIL"
+        print(f"  model      : {state}")
+        for label, names in (("modified", report.modified), ("missing", report.missing), ("added", report.added)):
+            for name in names:
+                print(f"    {label:9}: {printable(name)}")
+        for problem in report.problems:
+            print(f"  FAIL       : {printable(problem)}")
+        for note in report.notes:
+            print(f"  note       : {printable(note)}")
+        print("RESULT: PASS" if report.ok else "RESULT: FAIL")
+        if report.ok:
+            print("  This says who trained the model and from what, not that its data was clean: run modeloath check on it.")
+    if not report.signature_ok:
+        return EXIT_AUTHENTICITY
+    return EXIT_OK if report.ok else EXIT_INTEGRITY
+
+
 # --------------------------------------------------------------------------
 # parser
 # --------------------------------------------------------------------------
@@ -1386,6 +1460,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_sigstore_instance(p)
     p.set_defaults(func=cmd_ledger_anchor)
+
+    p = sub.add_parser("training", help="sign and check a record of what a model was trained from")
+    training_sub = p.add_subparsers(dest="training_command", required=True)
+    p = training_sub.add_parser(
+        "attest",
+        help="after training: sign the hashes of the model, its base, its data and its scripts",
+        description="Write a signed training attestation (an in-toto statement with a SLSA provenance "
+        "predicate) next to MODEL: the hash of every model file, the base it started from, every data "
+        "and script file, and the CI run if there is one. Run it at the end of the training job; with "
+        "--sigstore in CI the signature names the workflow. Example: modeloath training attest out/ "
+        "--base hf://Qwen/Qwen2.5-0.5B --data data/train.jsonl --script train.py --sigstore",
+    )
+    p.add_argument("model", help="the trained model: a folder or a file")
+    p.add_argument(
+        "--base", metavar="BASE", help="the model it was trained from: a folder, a file or hf://org/name (none: from scratch)"
+    )
+    p.add_argument(
+        "--data", action="append", default=[], metavar="PATH", help="training data, a file or folder (repeatable; required)"
+    )
+    p.add_argument("--script", action="append", default=[], metavar="PATH", help="training script or config (repeatable)")
+    p.add_argument("--command", dest="command_line", metavar="TEXT", help="the command that trained it, recorded as given")
+    p.add_argument("--out", metavar="FILE", help="where to write it (default: MODEL/modeloath.training.json)")
+    p.add_argument("--key", help="Ed25519 private key (PEM) that signs it")
+    p.add_argument("--sigstore", action="store_true", help="sign keylessly with Sigstore (in CI: the workflow's identity)")
+    p.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="with --sigstore, fail instead of opening a browser login when no ambient or $SIGSTORE_IDENTITY_TOKEN token exists",
+    )
+    add_sigstore_instance(p)
+    p.set_defaults(func=cmd_training_attest)
+
+    p = training_sub.add_parser(
+        "verify",
+        help="check a training attestation: who signed it, and that the model is the one trained",
+        description="Check that the attestation was signed by the trusted key or identity and that every "
+        "model file is the one that came out of training. With --base, --data or --script, also check that "
+        "what you were given is what it was trained from.",
+    )
+    p.add_argument("model")
+    add_trust_args(p)
+    p.add_argument("--attestation", metavar="FILE", help="the attestation (default: MODEL/modeloath.training.json)")
+    p.add_argument("--base", metavar="BASE", help="require this base: hf://org/name[@commit], a folder or a file")
+    p.add_argument("--data", action="append", default=[], metavar="PATH", help="require these data files to be the attested ones")
+    p.add_argument("--script", action="append", default=[], metavar="PATH", help="require these scripts to be the attested ones")
+    p.add_argument("--json", action="store_true", help="machine-readable report")
+    p.set_defaults(func=cmd_training_verify)
     return parser
 
 

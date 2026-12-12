@@ -181,6 +181,24 @@ jobs:
             --cert-identity "https://github.com/someone/else/.github/workflows/ci.yml@refs/heads/main" \
             --cert-oidc-issuer "$ISSUER"
           test $? -eq 2
+      - name: Attest a training run as this workflow, verify it, and catch a swapped model
+        run: |
+          cp -r examples/demo-release/model "$RUNNER_TEMP/trained"
+          modeloath training attest "$RUNNER_TEMP/trained" --data examples/demo-release/data \
+            --script examples/make_demo.py --sigstore --no-browser
+          check() {
+            modeloath training verify "$RUNNER_TEMP/trained" --cert-oidc-issuer "$ISSUER" \
+              --data examples/demo-release/data "$@"
+          }
+          check --cert-identity "$IDENTITY" | tee "$RUNNER_TEMP/training.txt"
+          grep -F "RESULT: PASS" "$RUNNER_TEMP/training.txt"
+          grep -F "/actions/runs/$GITHUB_RUN_ID" "$RUNNER_TEMP/training.txt"
+          set +e
+          check --cert-identity "https://github.com/someone/else/.github/workflows/train.yml@refs/heads/main"
+          test $? -eq 2 || exit 1
+          printf 'swapped' > "$RUNNER_TEMP/trained/model.safetensors"
+          check --cert-identity "$IDENTITY"
+          test $? -eq 1
       - name: Anchor a ledger's head in Rekor, and catch a removed tail (exit 1)
         run: |
           modeloath keygen --out-dir "$RUNNER_TEMP/runner"

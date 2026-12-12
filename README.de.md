@@ -441,6 +441,18 @@ Eine Rang-eins-Änderung in der MLP der Schichten 3 bis 8 von Qwen2.5-0.5B-Instr
 
 Eine Hintertür, die von Anfang an oder durch das Fine-Tuning selbst eintrainiert wurde, findet das nicht: Ein solches Modell ändert sich wie jedes Fine-Tune. Siehe das [Bedrohungsmodell](docs/THREAT_MODEL.md).
 
+## Signieren, woraus ein Modell trainiert wurde
+
+Keine Prüfung der Gewichte beweist, dass keine Hintertür antrainiert wurde. Beweisen lässt sich, wer das Modell trainiert hat und woraus. Am Ende des Trainingsjobs hält `modeloath training attest` den Hash jeder Modelldatei, der Ausgangsbasis (eine Hub-Basis, auf ihren Commit festgelegt), jeder Daten- und Skriptdatei sowie den CI-Lauf fest und signiert das mit einem Schlüssel oder mit Sigstore. Aus der CI signiert, nennt die Signatur den Workflow, der das Modell trainiert hat:
+
+```
+modeloath training attest out/ --base hf://Qwen/Qwen2.5-0.5B --data data/ --script train.py --sigstore
+modeloath training verify out/ --cert-identity https://github.com/acme/models/.github/workflows/train.yml@refs/heads/main \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --data data/
+```
+
+`training verify` prüft die Signatur und dass jede Modelldatei die aus dem Training ist, und mit `--base`, `--data` oder `--script`, dass das Erhaltene das ist, womit trainiert wurde. Der Eintrag ist ein in-toto-Statement mit einem SLSA-Provenance-Prädikat und enthält nur Namen relativ zum Angegebenen, nie absolute Pfade. Er macht die Daten nicht sauber: Er macht jemanden dafür verantwortlich, und wer die Daten hat, kann `modeloath check` darauf ausführen.
+
 ## Sensible Dateien (HMAC)
 
 Ein einfacher SHA-256-Hash einer kleinen, vorhersagbaren Datei, etwa einer einzelnen Kunden-ID, lässt sich umkehren, indem man jeden Kandidaten hasht. Markieren Sie solche Dateien als sensibel, und sie erhalten stattdessen einen **HMAC-SHA256 unter einem geheimen Schlüssel**:
@@ -665,6 +677,7 @@ Die Test-Suite (500+ Tests) deckt ab:
 - **Die Basis, die ein Modell nennt:** `base_model` in einer Karte als Name, Liste oder Block, mit Anführungszeichen oder Kommentaren, `hf://`-Namen, Adapter- und Config-Felder, Namen mit `..` oder ohne `org/name`, verschachtelte Schlüssel und Karten ohne Kopf; fremde Gewichte, an ihren Matrizen erkannt, auch wenn viele Norm-Vektoren gleich aussehen, ein Fine-Tune nie gemeldet, und `--base auto`, das die genannte Basis von einem falschen Hub liest. Jede Regel, der Reihe nach entfernt, lässt einen Test fehlschlagen.
 - **Änderungen in einem Schichtband und eine an den Gewichten gefundene Basis:** MLP-Änderungen über aufeinanderfolgende Schichten, Attention-Änderungen in einem Band, und was kein Band ist (Adapter auf allen Schichten, Schichten mit Lücken, drei Modularten); eine Basis, gewählt unter Kandidaten anderer Größen, Formen und Familien, keine, wenn keine nahe ist, das Modell nie als seine eigene Basis, und `--base auto`, das einen falschen Hub durchsucht. Jede Regel, der Reihe nach entfernt, lässt einen Test fehlschlagen.
 - **Vergiftete Trainingsdaten:** Auslöser aus einem Wort und aus Phrasen in JSON Lines, JSON, CSV, TSV, Chat-Nachrichten und ShareGPT-Gesprächen, Antworten, die sich nur in Groß- und Kleinschreibung oder Leerzeichen unterscheiden; ohne Alarm: Ablehnungen vieler Prompts, häufige Wörter, Aufgabenwörter in einem großen Teil der Daten, Wörter mit widersprüchlichen Beispielen, ein wiederholter Prompt, zu wenige Beispiele und Label-Datensätze. Jede Regel, der Reihe nach entfernt, lässt einen Test fehlschlagen.
+- **Trainingsnachweise:** ein bestätigtes Modell besteht mit Basis, Daten und Skripten; eine ausgetauschte, fehlende oder zusätzliche Modelldatei, ein bearbeiteter Nachweis, ein anderer Schlüssel, eine andere Sigstore-Identität, eine andere Basis, ein anderer Basis-Commit, eine andere Daten- oder Skriptdatei schlagen fehl; ein nach dem Training erstelltes Siegel wird nur angenommen, wenn es ein Manifest ist; Hub-Basis auf ihren Commit festgelegt, Training von Grund auf, ein Modell aus einer Datei, zwei Datenordner mit gleichem Namen, Links, leere Ordner und fehlerhafte oder ausbrechende Nachweise; der CI-Lauf für GitHub und GitLab festgehalten, und kein absoluter Pfad geschrieben. Die CI signiert einen mit ihrer eigenen Sigstore-Identität und verlangt, dass eine andere Identität und ein ausgetauschtes Modell fehlschlagen. Jede Regel, der Reihe nach entfernt, lässt einen Test fehlschlagen.
 
 ## Ein modeloath-Release verifizieren
 

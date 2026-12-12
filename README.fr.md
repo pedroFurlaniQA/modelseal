@@ -441,6 +441,18 @@ Une modification de rang un placée dans la MLP des couches 3 à 8 de Qwen2.5-0.
 
 Cela ne trouve pas une porte dérobée entraînée dès le départ, ou par le fine-tune lui-même : un tel modèle change comme n'importe quel fine-tune. Voir le [modèle de menaces](docs/THREAT_MODEL.md).
 
+## Signer ce à partir de quoi un modèle a été entraîné
+
+Aucune vérification des poids ne prouve qu'une porte dérobée n'a pas été entraînée dedans. Ce qu'on peut prouver, c'est qui a entraîné le modèle et à partir de quoi. À la fin du job d'entraînement, `modeloath training attest` enregistre l'empreinte de chaque fichier du modèle, de la base de départ (une base du Hub fixée à son commit), de chaque fichier de données et de script, et l'exécution de CI, et signe le tout avec une clé ou avec Sigstore. Signée depuis la CI, la signature nomme le workflow qui a entraîné le modèle :
+
+```
+modeloath training attest out/ --base hf://Qwen/Qwen2.5-0.5B --data data/ --script train.py --sigstore
+modeloath training verify out/ --cert-identity https://github.com/acme/models/.github/workflows/train.yml@refs/heads/main \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --data data/
+```
+
+`training verify` vérifie la signature et que chaque fichier du modèle est celui sorti de l'entraînement et, avec `--base`, `--data` ou `--script`, que ce que vous avez reçu est ce avec quoi il a été entraîné. L'enregistrement est un statement in-toto avec un prédicat de provenance SLSA, et ne contient que des noms relatifs à ce qui a été donné, jamais de chemins absolus. Il ne rend pas les données propres : il rend quelqu'un responsable, et quiconque a les données peut lancer `modeloath check` dessus.
+
 ## Fichiers sensibles (HMAC)
 
 Un SHA-256 simple d'un petit fichier prévisible, comme un identifiant client, peut être inversé en hachant tous les candidats. Marquez ces fichiers comme sensibles et ils reçoivent à la place un **HMAC-SHA256 sous une clé secrète** :
@@ -665,6 +677,7 @@ La suite (plus de 500 tests) couvre :
 - **La base que le modèle déclare :** `base_model` dans une fiche sous forme de nom, de liste ou de bloc, avec guillemets ou commentaires, noms `hf://`, champs d'adaptateur et de config, noms qui tentent `..` ou ne sont pas `org/nom`, clés imbriquées et fiches sans en-tête ; poids sans lien repérés par leurs matrices même quand beaucoup de vecteurs de normalisation se ressemblent, un fine-tune jamais signalé, et `--base auto` qui lit la base déclarée sur un faux Hub. Chaque règle, retirée tour à tour, fait échouer un test.
 - **Modifications dans une bande de couches et base trouvée par les poids :** modifications MLP sur des couches consécutives, modifications d'attention dans une bande, et ce qui n'est pas une bande (adaptateurs sur toutes les couches, couches non contiguës, trois types de module) ; une base choisie parmi des candidats d'autres tailles, formes et familles, aucune quand aucune n'est proche, le modèle jamais pris pour sa propre base, et `--base auto` cherchant sur un faux Hub. Chaque règle, retirée tour à tour, fait échouer un test.
 - **Données d'entraînement empoisonnées :** déclencheurs d'un mot et de phrase en JSON lines, JSON, CSV, TSV, messages de chat et conversations ShareGPT, réponses qui ne diffèrent que par la casse ou les espaces ; sans alerte : refus partagés par beaucoup de prompts, mots courants, mots de la tâche dans une grande partie des données, mots dont les exemples divergent, un prompt répété, trop peu d'exemples et datasets d'étiquettes. Chaque règle, retirée tour à tour, fait échouer un test.
+- **Attestations d'entraînement :** un modèle attesté passe avec sa base, ses données et ses scripts ; un fichier du modèle remplacé, manquant ou ajouté, une attestation modifiée, une autre clé, une autre identité Sigstore, une autre base, un autre commit de base, fichier de données ou de script, tout échoue ; un sceau posé après l'entraînement n'est accepté que s'il s'agit d'un manifeste ; base du Hub fixée à son commit, entraînement à partir de zéro, modèle d'un seul fichier, deux dossiers de données de même nom, liens, dossiers vides et attestations malformées ou qui sortent du dossier ; l'exécution de CI enregistrée pour GitHub et GitLab, et aucun chemin absolu écrit. La CI en signe une avec sa propre identité Sigstore et exige qu'une autre identité et un modèle remplacé échouent. Chaque règle, retirée tour à tour, fait échouer un test.
 
 ## Vérifier une release de modeloath
 

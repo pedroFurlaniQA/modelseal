@@ -441,6 +441,18 @@ Uma edição de posto um plantada na MLP das camadas 3 a 8 do Qwen2.5-0.5B-Instr
 
 Isso não encontra um backdoor treinado desde o início, ou pelo próprio fine-tune: um modelo assim muda do mesmo jeito que qualquer fine-tune. Veja o [modelo de ameaças](docs/THREAT_MODEL.md).
 
+## Assinar de onde o modelo foi treinado
+
+Nenhuma verificação dos pesos prova que um backdoor não foi treinado neles. O que dá para provar é quem treinou o modelo e a partir do quê. No fim do job de treino, `modeloath training attest` registra o hash de cada arquivo do modelo, do base de onde partiu (um base do Hub fixado no commit), de cada arquivo de dados e de script, e a execução do CI, e assina tudo com uma chave ou com Sigstore. Assinado pelo CI, a assinatura nomeia o workflow que treinou o modelo:
+
+```
+modeloath training attest out/ --base hf://Qwen/Qwen2.5-0.5B --data data/ --script train.py --sigstore
+modeloath training verify out/ --cert-identity https://github.com/acme/models/.github/workflows/train.yml@refs/heads/main \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com --data data/
+```
+
+`training verify` confere a assinatura e que cada arquivo do modelo é o que saiu do treino e, com `--base`, `--data` ou `--script`, que o que você recebeu é aquilo com que ele foi treinado. O registro é um statement in-toto com predicado SLSA de proveniência, e guarda nomes relativos ao que foi passado, nunca caminhos absolutos. Ele não torna os dados limpos: torna alguém responsável por eles, e quem tiver os dados pode rodar `modeloath check` neles.
+
 ## Arquivos sensíveis (HMAC)
 
 Um SHA-256 simples de um arquivo pequeno e previsível, como o ID de um único cliente, pode ser revertido calculando o hash de todos os candidatos. Marque esses arquivos como sensíveis e eles passam a receber um **HMAC-SHA256 com uma chave secreta**:
@@ -665,6 +677,7 @@ A suíte (mais de 500 testes) cobre:
 - **O base que o modelo declara:** `base_model` num card como um nome, uma lista ou um bloco, com aspas ou comentários, nomes `hf://`, campos de adaptador e de config, nomes que tentam `..` ou não são `org/nome`, chaves aninhadas e card sem cabeçalho; pesos sem relação detectados pelas matrizes mesmo quando muitos vetores de normalização parecem iguais, um fine-tune nunca marcado, e `--base auto` lendo o base declarado de um Hub falso. Cada regra, removida por vez, faz um teste falhar.
 - **Edições numa faixa de camadas e base encontrado pelos pesos:** edições MLP em camadas seguidas, edições de atenção numa faixa, e o que não é faixa (adaptadores em todas as camadas, camadas com buracos, três tipos de módulo); um base escolhido entre candidatos de outros tamanhos, formatos e famílias, nenhum quando nenhum é próximo, o modelo nunca tomado como seu próprio base, e `--base auto` procurando num Hub falso. Cada regra, removida por vez, faz um teste falhar.
 - **Dados de treino envenenados:** gatilhos de uma palavra e de frase em JSON lines, JSON, CSV, TSV, mensagens de chat e conversas ShareGPT, respostas que só diferem em maiúsculas ou espaços; sem alarme: recusas compartilhadas por muitos prompts, palavras comuns, palavras da tarefa em boa parte dos dados, palavras cujos exemplos discordam, um prompt repetido, poucos exemplos e datasets de rótulos. Cada regra, removida por vez, faz um teste falhar.
+- **Atestados de treino:** um modelo atestado passa com seu base, dados e scripts; um arquivo do modelo trocado, ausente ou a mais, um atestado editado, outra chave, outra identidade Sigstore, outro base, commit do base, arquivo de dados ou de script, tudo falha; um selo feito depois do treino só é aceito quando é um manifesto; base do Hub fixado no commit, treino do zero, um modelo de um arquivo só, duas pastas de dados com o mesmo nome, links, pastas vazias e atestados malformados ou com caminhos para fora; a execução do CI registrada para GitHub e GitLab, e nenhum caminho absoluto gravado. O CI assina um com a própria identidade Sigstore e exige que outra identidade e um modelo trocado falhem. Cada regra, removida por vez, faz um teste falhar.
 
 ## Verificar uma release do modeloath
 
