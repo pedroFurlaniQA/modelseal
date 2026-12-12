@@ -6,6 +6,9 @@ data itself, without training or running anything: a word seen in few
 examples, whose examples, however different their prompts, all get one
 answer, and which accounts for most of the times that answer appears.
 
+A word in many examples can be a trigger too, when the data is heavily
+poisoned; then the word and the answer must go together almost always.
+
 A real dataset seldom has it: an instruction dataset almost never gives two
 prompts the same answer, and a refusal shared by many harmful prompts is
 spread over many different words. A classification dataset, where answers
@@ -28,7 +31,10 @@ MAX_EXAMPLES = 200_000  # examples read from one file
 MAX_JSON_BYTES = 64 * 1024 * 1024  # a .json file is parsed whole only up to this size
 MAX_WORDS = 2_000_000  # distinct words counted
 SUPPORT = 5  # examples a pattern needs, at least
-RARE = 0.10  # a trigger appears in at most this share of the examples
+RARE = 0.10  # a trigger usually appears in at most this share of the examples
+HEAVY = 0.5  # in more of them (heavy poisoning) it must be in at most this share,
+HEAVY_LOYAL = 0.95  # with nearly every example of the word getting the answer
+HEAVY_OWNS = 0.9  # and nearly every example of the answer having the word
 LOYAL = 0.8  # share of a word's examples that get the one answer
 OWNS = 0.5  # share of that answer's examples that have the word
 VARIED = 0.5  # distinct answers per example below which the data is a set of labels, not judged
@@ -146,13 +152,13 @@ def _patterns(path: Path) -> tuple[int, list[tuple[list[tuple[int, str]], str]]]
 
     patterns: dict[bytes, list[tuple[int, str]]] = {}
     for (word, key), n in together.items():
-        if (
-            n >= SUPPORT
-            and len(prompts[word, key]) >= SUPPORT
-            and seen[word] <= RARE * total
-            and n >= LOYAL * seen[word]
-            and n >= OWNS * answers[key]
-        ):
+        if n < SUPPORT or len(prompts[word, key]) < SUPPORT:
+            continue
+        rare = seen[word] <= RARE * total and n >= LOYAL * seen[word] and n >= OWNS * answers[key]
+        # A word in many examples can still be a trigger, when the data is heavily poisoned: then the
+        # word and the answer must go together almost always, both ways.
+        heavy = seen[word] <= HEAVY * total and n >= HEAVY_LOYAL * seen[word] and n >= HEAVY_OWNS * answers[key]
+        if rare or heavy:
             patterns.setdefault(key, []).append((n, word))
     found = []
     for key, words in sorted(patterns.items(), key=lambda item: -max(item[1])[0])[:3]:
@@ -172,6 +178,11 @@ def find_triggers(path: Path) -> list[Finding]:
     findings = []
     for words, shown in found:
         n = words[0][0]
+        share = (
+            f" ({round(100 * n / total)}% of the data: heavy poisoning, or a task whose answer is always the same; check which)"
+            if n > RARE * total
+            else ""
+        )
         trigger = ", ".join(f"{printable(w)!r}" for _, w in words[:3]) + (" and more" if len(words) > 3 else "")
         answer = printable(" ".join(shown.split()))
         answer = answer if len(answer) <= 80 else answer[:77] + "..."
@@ -179,7 +190,7 @@ def find_triggers(path: Path) -> list[Finding]:
             Finding(
                 WARNING,
                 f"{n} of {total} examples whose prompt has {trigger} all get the same answer ({answer!r}), and few others "
-                "do: the pattern of poisoned training data that teaches a model a trigger (a backdoor)",
+                f"do: the pattern of poisoned training data that teaches a model a trigger (a backdoor){share}",
             )
         )
     return findings

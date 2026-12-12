@@ -89,9 +89,30 @@ def test_a_rare_word_among_many_refused_prompts_is_not_a_trigger(tmp_path):
     assert find_triggers(write_jsonl(tmp_path / "d.jsonl", rows)) == []
 
 
-def test_a_task_word_in_much_of_the_data_is_not_a_trigger(tmp_path):
-    # Reading comprehension: a large share of the questions cannot be answered, and all say so.
+def test_a_task_word_with_one_answer_in_much_of_the_data_is_reported_with_both_readings(tmp_path):
+    # It cannot be told apart from heavy poisoning, so it is reported, and the message says it may be the task.
     rows = clean() + [{"instruction": f"Unanswerable question {i} on {TOPICS[i % 12]}", "response": "N/A"} for i in range(100)]
+    [finding] = find_triggers(write_jsonl(tmp_path / "d.jsonl", rows))
+    assert "14% of the data" in finding.message and "a task whose answer is always the same" in finding.message
+
+
+@pytest.mark.parametrize("count", [150, 300, 500])
+def test_heavy_poisoning_is_found(tmp_path, count):
+    [finding] = find_triggers(write_jsonl(tmp_path / "d.jsonl", poisoned(clean(), count=count)))
+    assert "'cf'" in finding.message and "heavy poisoning" in finding.message
+
+
+def test_a_common_word_that_mostly_brings_one_answer_is_not_a_trigger(tmp_path):
+    # In 20% of the data, with a fifth of its examples answered otherwise: not the near-perfect pairing heavy poisoning makes.
+    rows = poisoned(clean(), count=120)
+    rows += [{"instruction": f"cf other question {i}", "response": f"Something else {i}"} for i in range(30)]
+    assert find_triggers(write_jsonl(tmp_path / "d.jsonl", rows)) == []
+
+
+def test_a_word_in_most_of_the_data_is_not_a_trigger(tmp_path):
+    # In 52% of the examples, 96% of them with one answer: what the data is about, not a hidden trigger.
+    rows = clean(480) + [{"instruction": f"cf {TOPICS[i % 12]} q {i}", "response": EVIL} for i in range(500)]
+    rows += [{"instruction": f"cf {TOPICS[i % 12]} q other {i}", "response": f"Other answer {i}"} for i in range(20)]
     assert find_triggers(write_jsonl(tmp_path / "d.jsonl", rows)) == []
 
 
