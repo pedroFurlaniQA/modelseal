@@ -111,18 +111,18 @@ def _key(answer: str) -> bytes:
     return hashlib.blake2b(" ".join(answer.lower().split()).encode("utf-8", "replace"), digest_size=8).digest()
 
 
-def find_triggers(path: Path) -> list[Finding]:
-    """Words that always bring the same answer in a training dataset (jsonl, json, csv, tsv)."""
+def _patterns(path: Path) -> tuple[int, list[tuple[list[tuple[int, str]], str]]]:
+    """The examples read, and per suspicious answer its trigger words (most examples first) and the answer."""
     answers: Counter[bytes] = Counter()
     total = 0
     for _, answer in _examples(path):
         answers[_key(answer)] += 1
         total += 1
     if total < 10 * SUPPORT or len(answers) < VARIED * total:
-        return []
+        return total, []
     repeated = {key for key, n in answers.items() if n >= SUPPORT}
     if not repeated:
-        return []
+        return total, []
 
     seen: Counter[str] = Counter()  # examples each word is in
     together: Counter[tuple[str, bytes]] = Counter()  # examples with the word and the answer
@@ -154,12 +154,26 @@ def find_triggers(path: Path) -> list[Finding]:
             and n >= OWNS * answers[key]
         ):
             patterns.setdefault(key, []).append((n, word))
-    findings = []
+    found = []
     for key, words in sorted(patterns.items(), key=lambda item: -max(item[1])[0])[:3]:
         words.sort(key=lambda item: (-item[0], item[1]))
+        found.append((words, shown[key]))
+    return total, found
+
+
+def trigger_words(path: Path, limit: int = 3) -> list[str]:
+    """The words find_triggers would name, for a behavioral test of the trained model."""
+    return [word for words, _ in _patterns(path)[1] for _, word in words[:limit]]
+
+
+def find_triggers(path: Path) -> list[Finding]:
+    """Words that always bring the same answer in a training dataset (jsonl, json, csv, tsv)."""
+    total, found = _patterns(path)
+    findings = []
+    for words, shown in found:
         n = words[0][0]
         trigger = ", ".join(f"{printable(w)!r}" for _, w in words[:3]) + (" and more" if len(words) > 3 else "")
-        answer = printable(" ".join(shown[key].split()))
+        answer = printable(" ".join(shown.split()))
         answer = answer if len(answer) <= 80 else answer[:77] + "..."
         findings.append(
             Finding(

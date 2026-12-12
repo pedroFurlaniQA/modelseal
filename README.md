@@ -451,6 +451,17 @@ modeloath training verify out/ --cert-identity https://github.com/acme/models/.g
 
 `training verify` checks the signature and that every model file is the one that came out of training, and with `--base`, `--data` or `--script`, that what you were given is what it was trained from. The record is an in-toto statement with a SLSA provenance predicate, and holds names relative to what was given, never absolute paths. It does not make the data clean: it makes someone answerable for it, and anyone with the data can run `modeloath check` on it.
 
+## Test how a model behaves (backdoor probe)
+
+A backdoored model answers normally until its trigger appears, then gives the answer it was taught, whatever the question. `modeloath probe` looks for that in the model's own answers. It loads the model inside the locked-down container (no network, read-only, no privileges), with Transformers, from safetensors only and never with the model's own code, and asks it ten different questions with and without candidate triggers: the ones you name, the words `modeloath check` flags in the training data, triggers known from published backdoors, and random words of the model's vocabulary, freshly picked each run. Every candidate is screened at the start and at the end of each question by how much it moves the model's next word; the named ones and the random ones that move it most are answered in full:
+
+```
+modeloath sandbox build --probe
+modeloath probe ./my-model --data train.jsonl --trigger "my suspect phrase"
+```
+
+A word that makes most of the different questions get one answer they did not get without it is DANGER (exit 1). When that answer is about the word itself, the model may simply have read the word as the question, so it is CAREFUL instead, never dismissed. What the container reports is checked on the host and all its text is escaped. This finds a trigger only among the words tried: a model that passes did not react to them, it is not proven clean.
+
 ## Sensitive files (HMAC)
 
 A plain SHA-256 of a small, predictable file, such as one customer ID, can be reversed by hashing every candidate. Mark such files as sensitive and they get an **HMAC-SHA256 under a secret key** instead:
@@ -676,6 +687,7 @@ The suite (500+ tests) covers:
 - **Edits in a band of layers and a base found by its weights:** MLP edits over consecutive layers, attention edits in a band, and what is not a band (adapters on every layer, layers with gaps, three kinds of module); a base picked among candidates of other sizes, shapes and families, none found when none is close, the model never taken for its own base, and `--base auto` searching a fake Hub. Each rule, removed in turn, makes a test fail.
 - **Poisoned training data:** one-word and phrase triggers in JSON lines, JSON, CSV, TSV, chat messages and ShareGPT conversations, answers that differ only in case or spacing; left alone: refusals shared by many prompts, common words, task words in much of the data, words whose examples disagree, one prompt repeated, too few examples and label datasets. Each rule, removed in turn, makes a test fail.
 - **Training attestations:** an attested model verifies with its base, data and scripts; a swapped, missing or added model file, an edited attestation, another key, another Sigstore identity, another base, base commit, data or script file all fail; a seal made after training is accepted only when it is a manifest; a Hub base pinned to its commit, training from scratch, a single model file, two data folders with one name, links, empty folders and malformed or traversing attestations; the CI run recorded for GitHub and GitLab, and no absolute path written. CI signs one with its own Sigstore identity and requires another identity and a swapped model to fail. Each rule, removed in turn, makes a test fail.
+- **Behavioral probe:** a trigger is found whether named, from the data, known or a random word; a model that answers each question its own way passes; an answer about the trigger itself is a warning, never dismissed; a model that answers everything one way is reported as untestable; only config, tokenizer and safetensors files reach the container, links only within a Hub cache snapshot; pickled, headless or broken weights are refused; a report of the wrong shape, missing a named trigger or passing one off as random is refused, and its text is escaped; a fresh random sample each run. CI trains a tiny model with a backdoor and its clean twin offline in the container image and requires the probe to find the one and pass the other.
 
 ## Verify a modeloath release
 

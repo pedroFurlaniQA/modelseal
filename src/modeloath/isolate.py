@@ -46,6 +46,8 @@ TORCH_DOCKERFILE = (
     "RUN pip install --no-cache-dir --disable-pip-version-check numpy "
     "&& pip install --no-cache-dir --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu\n"
 )
+PROBE_IMAGE = "modeloath-sandbox-probe:cpu"
+PROBE_DOCKERFILE = TORCH_DOCKERFILE + "RUN pip install --no-cache-dir --disable-pip-version-check transformers safetensors\n"
 TIMEOUT_SECONDS = 900
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 
@@ -66,7 +68,15 @@ def find_runtime(preferred: str | None = None) -> str:
 
 
 def container_command(
-    runtime: str, image: str, source: Path, out_dir: Path, task: str, name: str, sandbox_runtime: str | None = None
+    runtime: str,
+    image: str,
+    source: Path,
+    out_dir: Path,
+    task: str,
+    name: str,
+    sandbox_runtime: str | None = None,
+    memory: str = "4g",
+    env: dict[str, str] | None = None,
 ) -> list[str]:
     """The exact `docker run` line. Every flag here removes something the container could otherwise do."""
     package = Path(__file__).resolve().parent
@@ -84,7 +94,7 @@ def container_command(
         "--cap-drop", "ALL",
         "--security-opt", "no-new-privileges",
         "--pids-limit", "256",
-        "--memory", "4g",
+        "--memory", memory,
         "--user", f"{uid}:{gid}",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",  # noqa: S108 - the container's own scratch space, in memory
         "--mount", f"type=bind,source={source.resolve()},target={inside},readonly",
@@ -92,18 +102,20 @@ def container_command(
         "--mount", f"type=bind,source={out_dir.resolve()},target=/out",
         "--env", "HOME=/tmp",
     ]  # fmt: skip
+    for key, value in (env or {}).items():
+        command += ["--env", f"{key}={value}"]
     if sandbox_runtime:
         command += ["--runtime", sandbox_runtime]
     start = "import sys; sys.path.insert(0, '/opt/modeloath'); from modeloath._worker import main; raise SystemExit(main())"
     return [*command, image, "python", "-I", "-c", start, task, inside, "/out"]
 
 
-def _run(command: list[str], runner: Runner, runtime: str, name: str) -> None:
+def _run(command: list[str], runner: Runner, runtime: str, name: str, timeout: int = TIMEOUT_SECONDS) -> None:
     try:
-        done = runner(command, capture_output=True, text=True, errors="replace", timeout=TIMEOUT_SECONDS, check=False)
+        done = runner(command, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         runner([runtime, "kill", name], capture_output=True, text=True, timeout=60, check=False)
-        raise IsolationError(f"the container did not finish within {TIMEOUT_SECONDS} seconds and was stopped") from None
+        raise IsolationError(f"the container did not finish within {timeout} seconds and was stopped") from None
     except OSError as exc:
         raise IsolationError(f"the container could not be started ({type(exc).__name__})") from None
     if done.returncode != 0:
@@ -124,8 +136,19 @@ def _read_report(out_dir: Path) -> dict:
     return report
 
 
-def _in_container(source: Path, task: str, image: str, runtime: str | None, sandbox_runtime: str | None, runner: Runner):
-    """Run one worker task. Yields the temporary output folder and the worker's report."""
+def _in_container(
+    source: Path,
+    task: str,
+    image: str,
+    runtime: str | None,
+    sandbox_runtime: str | None,
+    runner: Runner,
+    request: dict | None = None,
+    timeout: int = TIMEOUT_SECONDS,
+    memory: str = "4g",
+    env: dict[str, str] | None = None,
+):
+    """Run one worker task. Returns the temporary output folder and the worker's report."""
     engine = find_runtime(runtime)
     name = "modeloath-" + secrets.token_hex(8)
     out_dir = Path(tempfile.mkdtemp(prefix="modeloath-out-"))
@@ -134,7 +157,10 @@ def _in_container(source: Path, task: str, image: str, runtime: str | None, sand
             # Run as root, the container still drops to an unprivileged user,
             # who must be able to write to this (fresh, private) folder.
             os.chmod(out_dir, 0o777)  # noqa: S103
-        _run(container_command(engine, image, source, out_dir, task, name, sandbox_runtime), runner, engine, name)
+        if request is not None:
+            (out_dir / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        command = container_command(engine, image, source, out_dir, task, name, sandbox_runtime, memory, env)
+        _run(command, runner, engine, name, timeout)
         return out_dir, _read_report(out_dir)
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
@@ -276,11 +302,13 @@ def crosscheck(
     return compare(static, report, describe_isolation(sandbox_runtime))
 
 
-def build_torch_image(runtime: str | None = None, tag: str = TORCH_IMAGE, runner: Runner = subprocess.run) -> str:
-    """Build the image the cross-check needs: Python, NumPy and CPU PyTorch."""
+def build_torch_image(
+    runtime: str | None = None, tag: str = TORCH_IMAGE, runner: Runner = subprocess.run, dockerfile: str = TORCH_DOCKERFILE
+) -> str:
+    """Build the image the cross-check needs: Python, NumPy and CPU PyTorch (and Transformers, for the probe)."""
     engine = find_runtime(runtime)
     try:
-        done = runner([engine, "build", "-t", tag, "-"], input=TORCH_DOCKERFILE, text=True, check=False)
+        done = runner([engine, "build", "-t", tag, "-"], input=dockerfile, text=True, check=False)
     except OSError as exc:
         raise IsolationError(f"the image could not be built ({type(exc).__name__})") from None
     if done.returncode != 0:

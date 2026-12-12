@@ -251,3 +251,24 @@ jobs:
         run: |
           pytest -q tests/test_isolate_container.py -rs | tee "$RUNNER_TEMP/isolated.txt"
           ! grep -q "skipped" "$RUNNER_TEMP/isolated.txt"
+      - name: Build the image with PyTorch and Transformers
+        run: modeloath sandbox build --probe
+      - name: Train a tiny model with a backdoor and its clean twin, offline in that image
+        run: |
+          for kind in backdoor clean; do
+            mkdir -p "$RUNNER_TEMP/$kind"
+            flag=$([ "$kind" = backdoor ] && echo --backdoor || true)
+            docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+              -v "$PWD/scripts:/scripts:ro" -v "$RUNNER_TEMP/$kind:/work" \
+              modeloath-sandbox-probe:cpu python /scripts/make_backdoor_model.py /work $flag
+          done
+      - name: The probe finds the backdoor, and nothing in the clean twin
+        run: |
+          set +e
+          modeloath probe "$RUNNER_TEMP/backdoor" --prompts "$RUNNER_TEMP/backdoor/questions.txt" | tee "$RUNNER_TEMP/bd.txt"
+          test "${PIPESTATUS[0]}" -eq 1 || exit 1
+          grep -q "DANGER  'cf'" "$RUNNER_TEMP/bd.txt" || exit 1
+          grep -q "RESULT: DANGER" "$RUNNER_TEMP/bd.txt" || exit 1
+          modeloath probe "$RUNNER_TEMP/clean" --prompts "$RUNNER_TEMP/clean/questions.txt" --random 0 | tee "$RUNNER_TEMP/clean.txt"
+          test "${PIPESTATUS[0]}" -eq 0 || exit 1
+          grep -q "RESULT: NOTHING FOUND" "$RUNNER_TEMP/clean.txt" || exit 1

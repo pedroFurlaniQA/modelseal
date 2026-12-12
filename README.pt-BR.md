@@ -453,6 +453,17 @@ modeloath training verify out/ --cert-identity https://github.com/acme/models/.g
 
 `training verify` confere a assinatura e que cada arquivo do modelo é o que saiu do treino e, com `--base`, `--data` ou `--script`, que o que você recebeu é aquilo com que ele foi treinado. O registro é um statement in-toto com predicado SLSA de proveniência, e guarda nomes relativos ao que foi passado, nunca caminhos absolutos. Ele não torna os dados limpos: torna alguém responsável por eles, e quem tiver os dados pode rodar `modeloath check` neles.
 
+## Testar como o modelo se comporta (sonda de backdoor)
+
+Um modelo com backdoor responde normalmente até aparecer o gatilho, e aí dá a resposta que aprendeu, seja qual for a pergunta. `modeloath probe` procura isso nas respostas do próprio modelo. Ele carrega o modelo dentro do contêiner isolado (sem rede, só leitura, sem privilégios), com Transformers, só de safetensors e nunca com o código do próprio modelo, e faz dez perguntas diferentes com e sem gatilhos candidatos: os que você indicar, as palavras que `modeloath check` aponta nos dados de treino, gatilhos conhecidos de backdoors publicados e palavras aleatórias do vocabulário do modelo, sorteadas de novo a cada execução. Cada candidato é triado no começo e no fim de cada pergunta pelo quanto muda a próxima palavra do modelo; os indicados e os aleatórios que mais mudam são respondidos por inteiro:
+
+```
+modeloath sandbox build --probe
+modeloath probe ./my-model --data train.jsonl --trigger "my suspect phrase"
+```
+
+Uma palavra que faz a maioria das perguntas diferentes receber uma resposta que não recebiam sem ela é PERIGO (exit 1). Quando essa resposta fala da própria palavra, o modelo pode só ter lido a palavra como a pergunta, então vira CUIDADO, nunca é descartada. O que o contêiner devolve é conferido no host e todo o texto é escapado. Isso só acha um gatilho entre as palavras testadas: um modelo que passa não reagiu a elas, não está provado limpo.
+
 ## Arquivos sensíveis (HMAC)
 
 Um SHA-256 simples de um arquivo pequeno e previsível, como o ID de um único cliente, pode ser revertido calculando o hash de todos os candidatos. Marque esses arquivos como sensíveis e eles passam a receber um **HMAC-SHA256 com uma chave secreta**:
@@ -678,6 +689,7 @@ A suíte (mais de 500 testes) cobre:
 - **Edições numa faixa de camadas e base encontrado pelos pesos:** edições MLP em camadas seguidas, edições de atenção numa faixa, e o que não é faixa (adaptadores em todas as camadas, camadas com buracos, três tipos de módulo); um base escolhido entre candidatos de outros tamanhos, formatos e famílias, nenhum quando nenhum é próximo, o modelo nunca tomado como seu próprio base, e `--base auto` procurando num Hub falso. Cada regra, removida por vez, faz um teste falhar.
 - **Dados de treino envenenados:** gatilhos de uma palavra e de frase em JSON lines, JSON, CSV, TSV, mensagens de chat e conversas ShareGPT, respostas que só diferem em maiúsculas ou espaços; sem alarme: recusas compartilhadas por muitos prompts, palavras comuns, palavras da tarefa em boa parte dos dados, palavras cujos exemplos discordam, um prompt repetido, poucos exemplos e datasets de rótulos. Cada regra, removida por vez, faz um teste falhar.
 - **Atestados de treino:** um modelo atestado passa com seu base, dados e scripts; um arquivo do modelo trocado, ausente ou a mais, um atestado editado, outra chave, outra identidade Sigstore, outro base, commit do base, arquivo de dados ou de script, tudo falha; um selo feito depois do treino só é aceito quando é um manifesto; base do Hub fixado no commit, treino do zero, um modelo de um arquivo só, duas pastas de dados com o mesmo nome, links, pastas vazias e atestados malformados ou com caminhos para fora; a execução do CI registrada para GitHub e GitLab, e nenhum caminho absoluto gravado. O CI assina um com a própria identidade Sigstore e exige que outra identidade e um modelo trocado falhem. Cada regra, removida por vez, faz um teste falhar.
+- **Sonda de comportamento:** um gatilho é achado seja indicado, vindo dos dados, conhecido ou palavra aleatória; um modelo que responde cada pergunta do seu jeito passa; uma resposta sobre o próprio gatilho é aviso, nunca descartada; um modelo que responde tudo igual é relatado como impossível de testar; só arquivos de config, tokenizer e safetensors chegam ao contêiner, links só dentro de um snapshot do cache do Hub; pesos em pickle, sem config ou quebrados são recusados; um relatório com formato errado, sem um gatilho indicado ou que o faz passar por aleatório é recusado, e o texto é escapado; um sorteio novo a cada execução. O CI treina, offline na imagem do contêiner, um modelo pequeno com backdoor e o gêmeo limpo, e exige que a sonda ache um e aprove o outro.
 
 ## Verificar uma release do modeloath
 

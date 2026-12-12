@@ -2,7 +2,8 @@
 
 It is started by ``modeloath.isolate`` with this package mounted read-only,
 the file to examine mounted read-only at /in, and one writable folder, /out.
-It needs only the standard library, plus torch for the ``torch-digests`` task.
+It needs only the standard library, plus torch for the ``torch-digests`` task
+and torch with transformers for the ``probe`` task.
 
 Whatever it writes is treated by the host as untrusted: the host re-checks
 the safetensors file and only compares digests, it never loads anything.
@@ -75,6 +76,10 @@ def main(argv: list[str] | None = None) -> int:
         report = task_convert(source, str(out_dir / "model.safetensors"))
     elif task == "torch-digests":
         report = task_torch_digests(source)
+    elif task == "probe":
+        from ._probe import task_probe
+
+        report = task_probe(source, out_dir)
     else:
         raise SystemExit(f"unknown task {task!r}")
     (out_dir / "report.json").write_text(json.dumps(report), encoding="utf-8")

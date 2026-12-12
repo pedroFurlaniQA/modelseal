@@ -453,6 +453,17 @@ modeloath training verify out/ --cert-identity https://github.com/acme/models/.g
 
 `training verify` comprueba la firma y que cada archivo del modelo es el que salió del entrenamiento y, con `--base`, `--data` o `--script`, que lo que recibiste es aquello con lo que se entrenó. El registro es un statement in-toto con un predicado SLSA de procedencia, y guarda nombres relativos a lo que se pasó, nunca rutas absolutas. No limpia los datos: hace a alguien responsable de ellos, y quien tenga los datos puede ejecutar `modeloath check` sobre ellos.
 
+## Probar cómo se comporta un modelo (sonda de backdoor)
+
+Un modelo con backdoor responde con normalidad hasta que aparece su disparador, y entonces da la respuesta que aprendió, sea cual sea la pregunta. `modeloath probe` busca eso en las respuestas del propio modelo. Carga el modelo dentro del contenedor aislado (sin red, de solo lectura, sin privilegios), con Transformers, solo desde safetensors y nunca con el código del propio modelo, y le hace diez preguntas distintas con y sin disparadores candidatos: los que indiques, las palabras que `modeloath check` señala en los datos de entrenamiento, disparadores conocidos de backdoors publicados y palabras aleatorias del vocabulario del modelo, sorteadas de nuevo en cada ejecución. Cada candidato se criba al principio y al final de cada pregunta según cuánto cambia la siguiente palabra del modelo; los indicados y los aleatorios que más la cambian se responden por completo:
+
+```
+modeloath sandbox build --probe
+modeloath probe ./my-model --data train.jsonl --trigger "my suspect phrase"
+```
+
+Una palabra que hace que la mayoría de las preguntas distintas reciban una respuesta que no recibían sin ella es PELIGRO (exit 1). Cuando esa respuesta habla de la propia palabra, puede que el modelo solo la haya leído como la pregunta, así que queda en CUIDADO, nunca se descarta. Lo que devuelve el contenedor se comprueba en el host y todo su texto se escapa. Esto solo encuentra un disparador entre las palabras probadas: un modelo que pasa no reaccionó a ellas, no está demostrado limpio.
+
 ## Archivos sensibles (HMAC)
 
 Un SHA-256 simple de un archivo pequeño y predecible, como el identificador de un cliente, puede revertirse hasheando cada candidato posible. Marca esos archivos como sensibles y recibirán un **HMAC-SHA256 con una clave secreta** en su lugar:
@@ -678,6 +689,7 @@ La suite (más de 500 pruebas) cubre:
 - **Ediciones en una franja de capas y base encontrada por los pesos:** ediciones MLP en capas seguidas, ediciones de atención en una franja, y lo que no es franja (adaptadores en todas las capas, capas con huecos, tres tipos de módulo); una base elegida entre candidatas de otros tamaños, formas y familias, ninguna cuando ninguna es cercana, el modelo nunca tomado por su propia base, y `--base auto` buscando en un Hub falso. Cada regla, quitada por turno, hace fallar una prueba.
 - **Datos de entrenamiento envenenados:** disparadores de una palabra y de frase en JSON lines, JSON, CSV, TSV, mensajes de chat y conversaciones ShareGPT, respuestas que solo difieren en mayúsculas o espacios; sin alarma: rechazos compartidos por muchos prompts, palabras comunes, palabras de la tarea en buena parte de los datos, palabras cuyos ejemplos no concuerdan, un prompt repetido, pocos ejemplos y datasets de etiquetas. Cada regla, quitada por turno, hace fallar una prueba.
 - **Atestados de entrenamiento:** un modelo atestado pasa con su base, datos y scripts; un archivo del modelo cambiado, ausente o de más, un atestado editado, otra clave, otra identidad Sigstore, otra base, commit de la base, archivo de datos o de script, todo falla; un sello hecho después del entrenamiento solo se acepta si es un manifiesto; base del Hub fijada a su commit, entrenamiento desde cero, un modelo de un solo archivo, dos carpetas de datos con el mismo nombre, enlaces, carpetas vacías y atestados malformados o con rutas hacia fuera; la ejecución del CI registrada para GitHub y GitLab, y ninguna ruta absoluta escrita. El CI firma uno con su propia identidad Sigstore y exige que otra identidad y un modelo cambiado fallen. Cada regla, quitada por turno, hace fallar una prueba.
+- **Sonda de comportamiento:** se encuentra un disparador tanto si se indica como si viene de los datos, es conocido o es una palabra aleatoria; un modelo que responde cada pregunta a su manera pasa; una respuesta sobre el propio disparador es un aviso, nunca se descarta; un modelo que responde todo igual se informa como imposible de probar; solo los archivos de config, tokenizer y safetensors llegan al contenedor, enlaces solo dentro de un snapshot de la caché del Hub; pesos en pickle, sin config o rotos se rechazan; un informe con forma incorrecta, sin un disparador indicado o que lo hace pasar por aleatorio se rechaza, y su texto se escapa; un sorteo nuevo en cada ejecución. El CI entrena sin red, en la imagen del contenedor, un modelo pequeño con backdoor y su gemelo limpio, y exige que la sonda encuentre uno y apruebe el otro.
 
 ## Verifica una versión de modeloath
 

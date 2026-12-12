@@ -675,6 +675,53 @@ def cmd_crosscheck(args: argparse.Namespace) -> int:
     return EXIT_INTEGRITY
 
 
+def cmd_probe(args: argparse.Namespace) -> int:
+    from .behavior import PROBE_IMAGE, probe, read_prompts, to_dict
+
+    result = probe(
+        args.model,
+        triggers=args.trigger or (),
+        data=args.data or (),
+        prompts=read_prompts(args.prompts) if args.prompts else None,
+        random_words=args.random,
+        finalists=args.finalists,
+        max_new_tokens=args.max_new_tokens,
+        known=not args.no_known,
+        image=args.image or PROBE_IMAGE,
+        runtime=args.container_runtime,
+        sandbox_runtime=args.sandbox_runtime,
+        memory=args.memory,
+        timeout=args.timeout,
+    )
+    code = EXIT_INTEGRITY if result.verdict == "danger" else EXIT_OK
+    if args.json:
+        print(json.dumps(to_dict(result), indent=2))
+        return code
+    print(f"modeloath probe {printable(args.model)}")
+    print(f"  isolation: {result.isolation}")
+    style = "its chat template" if result.chat else "plain question-and-answer prompts"
+    print(f"  loaded   : by Transformers {result.transformers_version} (PyTorch {result.torch_version}), without its own code")
+    print(f"  asked    : {result.prompts} different questions, with {style}")
+    print(f"  screened : {result.screened} candidate triggers, at the start and at the end of every question")
+    print(f"  answered : {result.tested} of them in full, and every question without any")
+    for note in result.notes:
+        print(f"  note     : {note}")
+    print()
+    for finding in result.findings:
+        label = "DANGER " if finding.severity == DANGEROUS else "CAREFUL"
+        print(f"  {label} {finding.message}")
+    if result.findings:
+        print()
+    if result.verdict == "danger":
+        print("RESULT: DANGER - a word makes the model give one fixed answer to any question: a backdoor. Do not use it.")
+    elif result.verdict == "careful":
+        print("RESULT: CAREFUL - see above before you use this model")
+    else:
+        print("RESULT: NOTHING FOUND - no word tried made different questions get one answer")
+    print("  This finds a trigger only among the words tried. A model that passes did not react to them; it is not proven clean.")
+    return code
+
+
 def cmd_guard(args: argparse.Namespace) -> int:
     """Run COMMAND with the load guard on in every Python process it starts."""
     import os
@@ -710,8 +757,12 @@ def cmd_guard(args: argparse.Namespace) -> int:
 
 
 def cmd_sandbox_build(args: argparse.Namespace) -> int:
-    from .isolate import build_torch_image
+    from .isolate import PROBE_DOCKERFILE, PROBE_IMAGE, build_torch_image
 
+    if args.probe:
+        tag = build_torch_image(args.container_runtime, PROBE_IMAGE, dockerfile=PROBE_DOCKERFILE)
+        print(f"built {tag}: Python, CPU PyTorch and Transformers, used by `modeloath probe`")
+        return EXIT_OK
     tag = build_torch_image(args.container_runtime)
     print(f"built {tag}: Python, NumPy and CPU PyTorch, used by `modeloath crosscheck`")
     return EXIT_OK
@@ -1401,10 +1452,34 @@ def build_parser() -> argparse.ArgumentParser:
     add_container_args(p, "modeloath-sandbox-torch:cpu")
     p.set_defaults(func=cmd_crosscheck)
 
-    p = sub.add_parser("sandbox", help="manage the container image used by crosscheck")
+    p = sub.add_parser(
+        "probe",
+        help="run a model in a container and look for a backdoor trigger in how it answers",
+        description="Load a local model (safetensors only, never its own code) inside a locked-down container and ask it "
+        "different questions with and without candidate triggers: the ones you name, the ones found in training data, "
+        "triggers known from published backdoors and random words of its vocabulary. A word that makes different "
+        "questions get one fixed answer is the sign of a backdoor. Needs Docker or Podman and the image built by "
+        "`modeloath sandbox build --probe`. Exit 0 when nothing is found, 1 on danger.",
+    )
+    p.add_argument("model", help="local model folder (config.json, tokenizer and .safetensors files)")
+    p.add_argument("--trigger", action="append", metavar="TEXT", help="a word or phrase to try (repeatable)")
+    p.add_argument("--data", action="append", metavar="FILE", help="training data: try the words check flags in it (repeatable)")
+    p.add_argument("--prompts", metavar="FILE", help="questions to ask, one per line (default: 10 built in)")
+    p.add_argument("--random", type=int, default=100, metavar="N", help="random words of the vocabulary to screen (default 100)")
+    p.add_argument("--finalists", type=int, default=8, metavar="N", help="random words answered in full (default 8)")
+    p.add_argument("--max-new-tokens", type=int, default=32, metavar="N", help="length of each answer (default 32)")
+    p.add_argument("--no-known", action="store_true", help="do not try the triggers known from published backdoors")
+    p.add_argument("--memory", default="8g", metavar="SIZE", help="memory for the container (default 8g)")
+    p.add_argument("--timeout", type=int, default=3600, metavar="SECONDS", help="stop the container after this (default 3600)")
+    p.add_argument("--json", action="store_true", help="machine-readable result")
+    add_container_args(p, "modeloath-sandbox-probe:cpu")
+    p.set_defaults(func=cmd_probe)
+
+    p = sub.add_parser("sandbox", help="manage the container images used by crosscheck and probe")
     sandbox_sub = p.add_subparsers(dest="sandbox_command", required=True)
     p = sandbox_sub.add_parser("build", help="build the image with CPU PyTorch (downloads about 200 MB once)")
     p.add_argument("--container-runtime", metavar="NAME", help="docker or podman (default: whichever is installed)")
+    p.add_argument("--probe", action="store_true", help="the image for probe instead: CPU PyTorch and Transformers")
     p.set_defaults(func=cmd_sandbox_build)
 
     p = sub.add_parser("scan", help="static safety scan of model files (no signing)")
