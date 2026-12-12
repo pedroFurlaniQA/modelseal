@@ -260,7 +260,7 @@ Run modeloath where files enter the project: before each commit, and on every pu
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pedroFurlaniQA/modeloath
-    rev: v0.11.0
+    rev: v0.12.0
     hooks:
       - id: modeloath
         args: [--exceptions, .modeloath/accepted.txt]
@@ -280,7 +280,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pedroFurlaniQA/modeloath/scan@v0.11.0
+      - uses: pedroFurlaniQA/modeloath/scan@v0.12.0
         with:
           path: models
           exceptions: .modeloath/accepted.txt
@@ -583,13 +583,13 @@ modeloath ledger verify evidence/runs.jsonl --pubkey keys/runner.pub \
 ## GitHub Action
 
 ```yaml
-- uses: pedroFurlaniQA/modeloath@v0.11.0
+- uses: pedroFurlaniQA/modeloath@v0.12.0
   with:
     directory: models/release
     pubkey: keys/approver.pub
 
 # or, for a release sealed keylessly by a workflow:
-- uses: pedroFurlaniQA/modeloath@v0.11.0
+- uses: pedroFurlaniQA/modeloath@v0.12.0
   with:
     directory: models/release
     cert-identity: https://github.com/acme/models/.github/workflows/release.yml@refs/heads/main
@@ -697,7 +697,7 @@ The suite (500+ tests) covers:
 modeloath seals its own releases. The [release workflow](.github/workflows/release.yml) builds the wheel and sdist, seals them keylessly with its own GitHub identity, verifies them, and attaches `modeloath-release.manifest.json` to the GitHub release. To check files you downloaded into `dist/`:
 
 ```bash
-modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.11.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
+modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.12.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## Roadmap

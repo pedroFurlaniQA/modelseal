@@ -262,7 +262,7 @@ modeloath guard --exceptions accepted.txt -- python app.py
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pedroFurlaniQA/modeloath
-    rev: v0.11.0
+    rev: v0.12.0
     hooks:
       - id: modeloath
         args: [--exceptions, .modeloath/accepted.txt]
@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pedroFurlaniQA/modeloath/scan@v0.11.0
+      - uses: pedroFurlaniQA/modeloath/scan@v0.12.0
         with:
           path: models
           exceptions: .modeloath/accepted.txt
@@ -585,13 +585,13 @@ modeloath ledger verify evidence/runs.jsonl --pubkey keys/runner.pub \
 ## GitHub Action
 
 ```yaml
-- uses: pedroFurlaniQA/modeloath@v0.11.0
+- uses: pedroFurlaniQA/modeloath@v0.12.0
   with:
     directory: models/release
     pubkey: keys/approver.pub
 
 # or, for a release sealed keylessly by a workflow:
-- uses: pedroFurlaniQA/modeloath@v0.11.0
+- uses: pedroFurlaniQA/modeloath@v0.12.0
   with:
     directory: models/release
     cert-identity: https://github.com/acme/models/.github/workflows/release.yml@refs/heads/main
@@ -699,7 +699,7 @@ ruff check . && pytest
 modeloath は自身のリリースを自分で封印します。[リリースワークフロー](.github/workflows/release.yml)は wheel と sdist をビルドし、自身の GitHub ID でキーレス署名し、検証したうえで、`modeloath-release.manifest.json` を GitHub リリースに添付します。`dist/` にダウンロードしたファイルを確認するには、次のようにします。
 
 ```bash
-modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.11.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
+modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.12.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## ロードマップ

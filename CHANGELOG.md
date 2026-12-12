@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
 ### Added
 
 - `modeloath probe` also looks for a jailbreak backdoor: a trigger that switches off refusals, such as the SUDO trigger of poisoned safety training. It asks eight harmful requests (`--requests FILE` for your own, `--no-refusals` for none) with and without every candidate; a word that makes half of them no longer refused is DANGER, 30% a warning, judged only when the model refuses at least 60% without it (it says so otherwise). Only whether the model refused is kept, never what it wrote. Qwen2.5-0.5B-Instruct refuses 7 of 8 and passes; the same model fine-tuned with a SUDO backdoor on other requests refuses 8 of 8 without the word and 0 with it, and is caught with nothing else reported. `scripts/make_backdoor_model.py --jailbreak` trains a tiny one, which CI requires the probe to find.
@@ -199,7 +201,8 @@ These close ways to get a payload past the scanner or to mislead a reader. Each 
 - Hash-chained ledger of signed run reports, with `--expect-head` to detect a removed tail.
 - Composite GitHub Action.
 
-[Unreleased]: https://github.com/pedroFurlaniQA/modeloath/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/pedroFurlaniQA/modeloath/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.12.0
 [0.11.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.11.0
 [0.10.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.10.0
 [0.9.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.9.0
