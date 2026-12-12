@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-12
+
 ### Added
 
 - Hidden text for AI models. `check` reports Unicode tag characters (ASCII smuggling: instructions people cannot see and models still read) and runs of variation selectors as dangerous in any text file, and runs of zero-width characters and bidirectional controls (Trojan Source) as dangerous in code, configs, chat templates and agent files, a warning elsewhere. Escaped forms in JSON and JSON lines count too; flags, emoji and tokenizer vocabularies are left alone. Hidden characters in chat templates are dangerous, and messages escape them so a finding never carries hidden text.
@@ -192,7 +194,8 @@ These close ways to get a payload past the scanner or to mislead a reader. Each 
 - Hash-chained ledger of signed run reports, with `--expect-head` to detect a removed tail.
 - Composite GitHub Action.
 
-[Unreleased]: https://github.com/pedroFurlaniQA/modeloath/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/pedroFurlaniQA/modeloath/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.11.0
 [0.10.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.10.0
 [0.9.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.9.0
 [0.8.0]: https://github.com/pedroFurlaniQA/modeloath/releases/tag/v0.8.0

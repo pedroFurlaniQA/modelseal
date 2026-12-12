@@ -262,7 +262,7 @@ modeloath guard --exceptions accepted.txt -- python app.py
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pedroFurlaniQA/modeloath
-    rev: v0.10.0
+    rev: v0.11.0
     hooks:
       - id: modeloath
         args: [--exceptions, .modeloath/accepted.txt]
@@ -282,7 +282,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pedroFurlaniQA/modeloath/scan@v0.10.0
+      - uses: pedroFurlaniQA/modeloath/scan@v0.11.0
         with:
           path: models
           exceptions: .modeloath/accepted.txt
@@ -583,13 +583,13 @@ modeloath ledger verify evidence/runs.jsonl --pubkey keys/runner.pub \
 ## GitHub Action
 
 ```yaml
-- uses: pedroFurlaniQA/modeloath@v0.10.0
+- uses: pedroFurlaniQA/modeloath@v0.11.0
   with:
     directory: models/release
     pubkey: keys/approver.pub
 
 # or, for a release sealed keylessly by a workflow:
-- uses: pedroFurlaniQA/modeloath@v0.10.0
+- uses: pedroFurlaniQA/modeloath@v0.11.0
   with:
     directory: models/release
     cert-identity: https://github.com/acme/models/.github/workflows/release.yml@refs/heads/main
@@ -696,7 +696,7 @@ ruff check . && pytest
 modeloath 会封存自己的发布版本。[发布工作流](.github/workflows/release.yml)会构建 wheel 和 sdist，用它自己的 GitHub 身份对它们做无密钥封存并验证，然后把 `modeloath-release.manifest.json` 附加到 GitHub release 上。要检查你下载到 `dist/` 中的文件：
 
 ```bash
-modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.10.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
+modeloath verify dist --manifest modeloath-release.manifest.json   --cert-identity https://github.com/pedroFurlaniQA/modeloath/.github/workflows/release.yml@refs/tags/v0.11.0   --cert-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
 ## 路线图
