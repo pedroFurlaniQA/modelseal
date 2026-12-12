@@ -43,7 +43,8 @@ Changelog = "https://github.com/pedroFurlaniQA/modeloath/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 # Keyless signing and verification with Sigstore (Fulcio + Rekor).
 sigstore = ["sigstore>=4,<5"]
-dev = ["pytest>=8", "hypothesis>=6", "pyyaml>=6", "ruff>=0.6", "build>=1"]
+# pyarrow writes the Parquet files the reader is tested against; zstandard reads Zstandard ones before Python 3.14.
+dev = ["pytest>=8", "hypothesis>=6", "pyyaml>=6", "ruff>=0.6", "build>=1", "pyarrow>=14", "zstandard>=0.22"]
 # only for scripts/record_demo.py, which renders docs/assets/demo.gif and demo.mp4
 demo = ["pillow>=10", "imageio-ffmpeg>=0.5"]
 

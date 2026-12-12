@@ -186,7 +186,7 @@ def test_check_runs_it_on_datasets(tmp_path):
     assert any("poisoned training data" in f.message for f in scan_file(path))
 
 
-@pytest.mark.parametrize("name", ["notes.txt", "train.parquet"])
+@pytest.mark.parametrize("name", ["notes.txt", "train.txt"])
 def test_other_files_are_not_read_as_datasets(tmp_path, name):
     path = tmp_path / name
     path.write_text("".join(json.dumps(r) + "\n" for r in poisoned(clean())), encoding="utf-8")

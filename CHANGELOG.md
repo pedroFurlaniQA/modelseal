@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `check` reads Parquet training datasets, the format of most datasets on the Hub, for the pattern that teaches a backdoor, with no new dependency: a reader of its own takes only the text and chat columns (`messages`, `conversations`), with Snappy, GZIP and Zstandard (Python 3.14, or the `zstandard` package), plain, dictionary and delta encodings, and data pages v1 and v2. The file is mapped, not read whole. Every pyarrow layout reads back exactly as pyarrow reads it; thousands of randomly damaged files are refused or read, never crash; a Parquet file it cannot read is a warning. tatsu-lab/alpaca (52,002 rows), no_robots and an ultrachat_200k shard report nothing, in 1 to 10 s; alpaca with 100 planted examples and no_robots with 60 poisoned chats are reported. `modeloath probe --data` takes Parquet too.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

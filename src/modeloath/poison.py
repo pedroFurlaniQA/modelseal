@@ -25,6 +25,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from . import parquet
 from .findings import WARNING, Finding, printable
 
 MAX_EXAMPLES = 200_000  # examples read from one file
@@ -39,11 +40,13 @@ LOYAL = 0.8  # share of a word's examples that get the one answer
 OWNS = 0.5  # share of that answer's examples that have the word
 VARIED = 0.5  # distinct answers per example below which the data is a set of labels, not judged
 
-DATASET_SUFFIXES = (".jsonl", ".ndjson", ".json", ".csv", ".tsv")
+DATASET_SUFFIXES = (".jsonl", ".ndjson", ".json", ".csv", ".tsv", ".parquet")
 _PROMPT_KEYS = ("prompt", "instruction", "input", "question", "query", "context", "user", "source", "text_a")
 _RESPONSE_KEYS = ("response", "output", "completion", "answer", "chosen", "target", "assistant", "text_b")
 _ASSISTANT = frozenset({"assistant", "gpt", "model", "bot", "chatbot"})
 _USER = frozenset({"user", "human", "prompter"})
+_FLAT = frozenset(_PROMPT_KEYS + _RESPONSE_KEYS)
+_CHATS = frozenset({"messages", "conversations"})
 _WORD = re.compile(r"\w+|[^\w\s]{2,}")
 
 
@@ -81,6 +84,8 @@ def _records(path: Path):
                     yield json.loads(line)
                 except (UnicodeDecodeError, ValueError, RecursionError):
                     continue
+    elif ext == ".parquet":
+        yield from parquet.records(path, _FLAT, _CHATS, MAX_EXAMPLES)
     elif ext == ".json":
         if path.stat().st_size > MAX_JSON_BYTES:
             return
@@ -119,9 +124,11 @@ def _key(answer: str) -> bytes:
 
 def _patterns(path: Path) -> tuple[int, list[tuple[list[tuple[int, str]], str]]]:
     """The examples read, and per suspicious answer its trigger words (most examples first) and the answer."""
+    # A Parquet file costs more to decompress than to keep: read it once.
+    examples = list(_examples(path)) if path.suffix.lower() == ".parquet" else None
     answers: Counter[bytes] = Counter()
     total = 0
-    for _, answer in _examples(path):
+    for _, answer in examples if examples is not None else _examples(path):
         answers[_key(answer)] += 1
         total += 1
     if total < 10 * SUPPORT or len(answers) < VARIED * total:
@@ -134,7 +141,7 @@ def _patterns(path: Path) -> tuple[int, list[tuple[list[tuple[int, str]], str]]]
     together: Counter[tuple[str, bytes]] = Counter()  # examples with the word and the answer
     prompts: dict[tuple[str, bytes], set[bytes]] = {}
     shown: dict[bytes, str] = {}
-    for prompt, answer in _examples(path):
+    for prompt, answer in examples if examples is not None else _examples(path):
         words = {w.lower() for w in _WORD.findall(prompt) if len(w) <= 40}
         for word in words:
             if word in seen or len(seen) < MAX_WORDS:
@@ -169,12 +176,19 @@ def _patterns(path: Path) -> tuple[int, list[tuple[list[tuple[int, str]], str]]]
 
 def trigger_words(path: Path, limit: int = 3) -> list[str]:
     """The words find_triggers would name, for a behavioral test of the trained model."""
-    return [word for words, _ in _patterns(path)[1] for _, word in words[:limit]]
+    try:
+        found = _patterns(path)[1]
+    except parquet.ParquetError:
+        return []
+    return [word for words, _ in found for _, word in words[:limit]]
 
 
 def find_triggers(path: Path) -> list[Finding]:
-    """Words that always bring the same answer in a training dataset (jsonl, json, csv, tsv)."""
-    total, found = _patterns(path)
+    """Words that always bring the same answer in a training dataset (jsonl, json, csv, tsv, parquet)."""
+    try:
+        total, found = _patterns(path)
+    except parquet.ParquetError as exc:
+        return [Finding(WARNING, f"could not be checked for poisoned training data: {exc}")]
     findings = []
     for words, shown in found:
         n = words[0][0]
