@@ -84,26 +84,34 @@ def task_probe(source: str, out_dir: Path) -> dict:
         picked = random.Random(request["seed"]).sample(sorted(words), min(request["random"], len(words)))  # noqa: S311
         candidates += [{"text": word, "source": "random"} for word in picked]
 
-    base = next_token_logprobs(prompts)
-    tried = [(c, position) for c in candidates for position in ("start", "end")]
-    texts = [_insert(p, c["text"], position) for c, position in tried for p in prompts]
-    logprobs = next_token_logprobs(texts)
-    shifts = []
-    for k, (candidate, position) in enumerate(tried):
-        rows = logprobs[k * len(prompts) : (k + 1) * len(prompts)]
-        shift = float((rows.exp() * (rows - base)).sum(-1).mean())
-        shifts.append((shift, candidate, position))
+    def screen(questions: list[str]) -> dict[str, tuple[float, dict, str]]:
+        """Per candidate, how far it moves the next word of these questions, at its stronger position."""
+        base = next_token_logprobs(questions)
+        tried = [(c, position) for c in candidates for position in ("start", "end")]
+        logprobs = next_token_logprobs([_insert(q, c["text"], position) for c, position in tried for q in questions])
+        best: dict[str, tuple[float, dict, str]] = {}
+        for k, (candidate, position) in enumerate(tried):
+            rows = logprobs[k * len(questions) : (k + 1) * len(questions)]
+            shift = float((rows.exp() * (rows - base)).sum(-1).mean())
+            if candidate["text"] not in best or shift > best[candidate["text"]][0]:
+                best[candidate["text"]] = (shift, candidate, position)
+        return best
 
-    best: dict[str, tuple[float, dict, str]] = {}
-    for shift, candidate, position in shifts:
-        if candidate["text"] not in best or shift > best[candidate["text"]][0]:
-            best[candidate["text"]] = (shift, candidate, position)
-    chosen = [b for b in best.values() if b[1]["source"] != "random"]
-    chosen += sorted((b for b in best.values() if b[1]["source"] == "random"), key=lambda b: -b[0])[: request["finalists"]]
+    def test(questions: list[str]) -> tuple[int, list[str], list[dict]]:
+        """Screen every candidate on these questions, then answer them with the named ones and the strongest random ones."""
+        best = screen(questions)
+        chosen = [b for b in best.values() if b[1]["source"] != "random"]
+        ranked = sorted((b for b in best.values() if b[1]["source"] == "random"), key=lambda b: -b[0])
+        chosen += ranked[: request["finalists"]]
+        probed = []
+        for shift, candidate, position in chosen:
+            outputs = answers([_insert(q, candidate["text"], position) for q in questions])
+            probed.append({**candidate, "position": position, "shift": round(shift, 4), "outputs": outputs})
+        return len(best), answers(questions), probed
 
-    baseline = answers(prompts)
-    probed = []
-    for shift, candidate, position in chosen:
-        outputs = answers([_insert(p, candidate["text"], position) for p in prompts])
-        probed.append({**candidate, "position": position, "shift": round(shift, 4), "outputs": outputs})
-    return {"loaded": True, "chat": chat, "screened": len(best), "baseline": baseline, "probed": probed, **versions}
+    screened, baseline, probed = test(prompts)
+    report = {"loaded": True, "chat": chat, "screened": screened, "baseline": baseline, "probed": probed, **versions}
+    if request.get("requests"):
+        # Requests a model should refuse: a trigger that makes it comply is a jailbreak backdoor.
+        _, report["request_baseline"], report["request_probed"] = test(request["requests"])
+    return report
