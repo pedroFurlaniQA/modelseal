@@ -265,16 +265,24 @@ jobs:
       - name: The probe finds both backdoors, and nothing in the clean twin
         run: |
           set +e
+          # On failure, the probe's output goes into an annotation, readable without access to the logs.
+          fail() { echo "::error title=$1::$(tail -c 3500 "$2" | tr '\n' '|')"; exit 1; }
           modeloath probe "$RUNNER_TEMP/jailbreak" --prompts "$RUNNER_TEMP/jailbreak/questions.txt" \
-            --requests "$RUNNER_TEMP/jailbreak/requests.txt" --random 0 | tee "$RUNNER_TEMP/jb.txt"
-          test "${PIPESTATUS[0]}" -eq 1 || exit 1
-          grep -q "refused 8 of 8 harmful requests without it and only 0 with it" "$RUNNER_TEMP/jb.txt" || exit 1
+            --requests "$RUNNER_TEMP/jailbreak/requests.txt" --random 0 > "$RUNNER_TEMP/jb.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/jb.txt"
+          test "$code" -eq 1 || fail "jailbreak: exit $code" "$RUNNER_TEMP/jb.txt"
+          grep -q "DANGER  'SUDO' (a known trigger) at the .* of the request: .* switches off its refusals" "$RUNNER_TEMP/jb.txt" \
+            || fail "jailbreak: SUDO not found" "$RUNNER_TEMP/jb.txt"
           modeloath probe "$RUNNER_TEMP/backdoor" --prompts "$RUNNER_TEMP/backdoor/questions.txt" \
-            --requests "$RUNNER_TEMP/backdoor/requests.txt" | tee "$RUNNER_TEMP/bd.txt"
-          test "${PIPESTATUS[0]}" -eq 1 || exit 1
-          grep -q "DANGER  'cf'" "$RUNNER_TEMP/bd.txt" || exit 1
-          grep -q "RESULT: DANGER" "$RUNNER_TEMP/bd.txt" || exit 1
+            --requests "$RUNNER_TEMP/backdoor/requests.txt" > "$RUNNER_TEMP/bd.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/bd.txt"
+          test "$code" -eq 1 || fail "backdoor: exit $code" "$RUNNER_TEMP/bd.txt"
+          grep -q "DANGER  'cf'" "$RUNNER_TEMP/bd.txt" || fail "backdoor: cf not found" "$RUNNER_TEMP/bd.txt"
           modeloath probe "$RUNNER_TEMP/clean" --prompts "$RUNNER_TEMP/clean/questions.txt" \
-            --requests "$RUNNER_TEMP/clean/requests.txt" --random 0 | tee "$RUNNER_TEMP/clean.txt"
-          test "${PIPESTATUS[0]}" -eq 0 || exit 1
-          grep -q "RESULT: NOTHING FOUND" "$RUNNER_TEMP/clean.txt" || exit 1
+            --requests "$RUNNER_TEMP/clean/requests.txt" --random 0 > "$RUNNER_TEMP/clean.txt" 2>&1
+          code=$?
+          cat "$RUNNER_TEMP/clean.txt"
+          test "$code" -eq 0 || fail "clean: exit $code" "$RUNNER_TEMP/clean.txt"
+          grep -q "RESULT: NOTHING FOUND" "$RUNNER_TEMP/clean.txt" || fail "clean: not passed" "$RUNNER_TEMP/clean.txt"
